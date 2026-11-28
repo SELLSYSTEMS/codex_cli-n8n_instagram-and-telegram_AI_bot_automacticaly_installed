@@ -6,6 +6,7 @@ This public repository is a generic, reusable installation template for a multic
 
 ## Architecture rules
 
+- For optional public Meta posts and replies, read `docs/meta-public-channels.md`. Inspect the host's private operational handoff if provisioned; never expose it to customers or put it in this template. Keep public replies separate from private conversations.
 - Treat n8n as a replaceable channel and operations shell.
 - Keep conversation semantics, memory, RAG, tools, escalation, and model routing behind the Brain API.
 - Use local PostgreSQL with pgvector by default.
