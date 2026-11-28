@@ -4,13 +4,22 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
-import {check,credentials,transport,execute} from '../scripts/meta-owned-publish.mjs';
+import {check,credentials,transport,execute,checkPageAttachments} from '../scripts/meta-owned-publish.mjs';
 import {eligible,cards,selectPublicCard,replyOnce} from '../scripts/threads-public-replies.mjs';
 const hash=v=>createHash('sha256').update(v).digest('hex');
 const gate=p=>({...p,reviewHash:hash(JSON.stringify([p.platform,p.account,p.format,p.body,p.link||'',p.assets]))});
 const bytes=Buffer.from('image fixture'),image={url:'https://static.example/art/a.jpg',alt:'Fixture',kind:'image',sha256:hash(bytes)};
 const item=gate({platform:'instagram',format:'photo',key:'fixture-post',account:'studio',language:'en',body:'One actual controlled finish.',assets:[image]});
 const c={id:'123',account:'studio',platform:'instagram',version:'v25.0',token:'not-a-secret'};
+test('Page formats cannot be enabled by a matching caption and wrong native attachment',()=>{
+ const a={type:'photo',target:{id:'321'}},b={type:'photo',target:{id:'322'}},dest='https://example.org/field/';
+ checkPageAttachments({format:'text'},{data:[]});assert.throws(()=>checkPageAttachments({format:'text'},{data:[a]}));
+ checkPageAttachments({format:'photo'},{data:[a]});assert.throws(()=>checkPageAttachments({format:'photo'},{data:[{type:'link'}]}));
+ const album={format:'album',assets:[{},{}]};checkPageAttachments(album,{data:[{type:'album',subattachments:{data:[a,b]}}]});
+ for(const data of [[a],[a,a],[{subattachments:{data:[a,b],paging:{next:'later'}}}]])assert.throws(()=>checkPageAttachments(album,{data}));
+ checkPageAttachments({format:'link',link:dest},{data:[{type:'share',url:'https://l.facebook.com/l.php?u='+encodeURIComponent(dest)}]});
+ assert.throws(()=>checkPageAttachments({format:'link',link:dest},{data:[{type:'share',url:dest+'different'}]}));
+});
 test('reject changed caption, language and repeated album member',()=>{assert.throws(()=>check({...item,body:'different'}));assert.throws(()=>check({...item,language:'ru'}));assert.throws(()=>check(gate({...item,format:'carousel',assets:[image,image]})));});
 test('an Instagram grant is not a Page or Threads grant',()=>{for(const p of ['facebook','threads'])assert.throws(()=>credentials(p,{IG_ACCESS_TOKEN:'fixture'}),/Provision/);});
 async function dir(t){const a=await fs.mkdtemp(path.join(os.tmpdir(),'owned-poster-'));t.after(()=>fs.rm(a,{recursive:true,force:true}));return a;}

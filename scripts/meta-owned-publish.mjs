@@ -34,9 +34,22 @@ export function credentials(platform,env){
 }
 function errorCode(prefix,res,j){const err=Error(prefix+' HTTP '+res.status+'; provider code '+(Number(j?.error?.code)||0)+'/'+(Number(j?.error?.error_subcode)||0));err.http=res.status;return err;}
 function confirmUrl(p,raw){
- if(typeof raw!=='string')return null;let u;try{u=new URL(raw);}catch{return null;}
+ if(typeof raw!=='string')return null;let u;try{u=p==='facebook'&&/^\/(?!\/)/.test(raw)?new URL(raw,'https://www.facebook.com'):new URL(raw);}catch{return null;}
  const allowed={instagram:['instagram.com','www.instagram.com'],facebook:['facebook.com','www.facebook.com','fb.watch','www.fb.me'],threads:['threads.net','www.threads.net','threads.com','www.threads.com']};
  return u.protocol==='https:'&&allowed[p].includes(u.hostname)&&!u.username&&!u.password&&u.pathname!=='/'?u.href:null;
+}
+export function checkPageAttachments(p,packet){
+ const items=packet?.data;assert.ok(Array.isArray(items)&&!packet?.paging?.next,'Incomplete Page attachment readback');
+ const type=a=>String(a?.media_type||a?.type||'').toLowerCase(),photos=a=>type(a)==='photo'&&ids(String(a.target?.id||''));
+ if(p.format==='text')return assert.equal(items.length,0,'Unexpected attachment on text post');
+ if(p.format==='photo')return assert.ok(items.length===1&&photos(items[0]),'Expected one native Page photo');
+ if(p.format==='album'){
+  let all=items;if(items.length===1&&items[0].subattachments){assert.ok(!items[0].subattachments.paging?.next);all=items[0].subattachments.data;}
+  return assert.ok(Array.isArray(all)&&all.length===p.assets.length&&all.every(photos)&&new Set(all.map(x=>String(x.target.id))).size===p.assets.length,'Page album does not match the reviewed image count');
+ }
+ assert.ok(p.format==='link'&&items.length===1&&!photos(items[0]));
+ const destination=raw=>{try{let u=new URL(raw);if(u.protocol==='https:'&&['l.facebook.com','lm.facebook.com','www.facebook.com'].includes(u.hostname)&&u.pathname==='/l.php')u=new URL(u.searchParams.get('u'));return u.href;}catch{return null;}};
+ assert.ok([items[0].url,items[0].target?.url].some(s=>destination(s)===p.link),'Page link readback does not point to reviewed destination');
 }
 export function transport(c,request=fetch,delay=ms=>new Promise(r=>setTimeout(r,ms))){
  const base='https://'+hosts[c.platform]+'/'+c.version;
@@ -86,7 +99,8 @@ export function transport(c,request=fetch,delay=ms=>new Promise(r=>setTimeout(r,
     const s=await api('/'+c.id+'/stories?fields=id,post_id,url&limit=50');const j=(s.data||[]).find(v=>v.id===id||v.post_id===id);assert.ok(j,'Story not found on this Page');
     return {id,permalink:confirmUrl(kind,j.url),native_surface:'page_stories'};
    }
-   const reel=p.format==='reel',j=await api('/'+id+'?fields='+(reel?'id,from,permalink_url,status':'id,from,permalink_url,message,is_published'));assert.equal(j.id,id);assert.equal(j.from?.id,c.id);assert.ok(reel?j.status?.video_status==='ready':j.is_published===true&&j.message===p.body);
+   const reel=p.format==='reel',j=await api('/'+id+'?fields='+(reel?'id,from,permalink_url,status,description':'id,from,permalink_url,message,is_published'));assert.equal(j.id,id);assert.equal(j.from?.id,c.id);assert.ok(reel?j.status?.video_status==='ready'&&j.description===p.body:j.is_published===true&&j.message===p.body);
+   if(!reel)checkPageAttachments(p,await api('/'+id+'/attachments?fields=type,media_type,url,target,subattachments.limit(12){type,media_type,target}&limit=12'));
    const permalink=confirmUrl(kind,j.permalink_url);assert.ok(permalink,'No native permalink');return {id,permalink};
   }
   const ig=kind==='instagram';const j=await api('/'+id+'?fields='+(ig?'id,username,media_type,media_product_type,permalink,caption':'id,username,media_type,permalink,text'));assert.equal(j.id,id);assert.equal(j.username,c.account);
